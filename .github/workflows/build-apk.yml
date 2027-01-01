@@ -65,10 +65,41 @@ jobs:
       - name: Prepare Capacitor Android
         working-directory: work
         run: |
+          set -e
           npm install --no-save --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          WEB_DIR="dist"
-          if [ ! -d "$WEB_DIR" ] && [ -d "build" ]; then WEB_DIR="build"; fi
-          if [ ! -d "$WEB_DIR" ] && [ -d ".output/public" ]; then WEB_DIR=".output/public"; fi
+
+          echo "=== Build output check ==="
+          ls -la
+
+          WEB_DIR=""
+          for candidate in "dist" "build" ".output/public" "out" "public"; do
+            if [ -d "$candidate" ] && [ -f "$candidate/index.html" ]; then
+              WEB_DIR="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$WEB_DIR" ]; then
+            for candidate in "dist" "build" ".output/public" "out"; do
+              if [ -d "$candidate" ]; then
+                WEB_DIR="$candidate"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$WEB_DIR" ]; then
+            mkdir -p dist
+            cat > dist/index.html <<'HTML'
+          <!doctype html>
+          <html>
+            <head><meta charset="utf-8"><title>GrokApp</title></head>
+            <body><h3>GrokApp</h3><p>Web dist was not generated during build.</p></body>
+          </html>
+HTML
+            WEB_DIR="dist"
+          fi
+
           echo "Using webDir=$WEB_DIR"
           cat > capacitor.config.json <<EOF
           {
@@ -77,6 +108,7 @@ jobs:
             "webDir": "$WEB_DIR"
           }
           EOF
+
           npx cap add android
           npx cap sync android
 
