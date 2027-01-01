@@ -1,0 +1,57 @@
+name: Zip to Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-from-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract workspace zip
+        run: |
+          mkdir -p workspace
+          unzip -q grok-workspace.zip -d workspace
+          ls -la workspace
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: workspace/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install and build web app
+        working-directory: workspace
+        run: |
+          npm ci
+          npm run build
+
+      - name: Init and sync Capacitor Android
+        working-directory: workspace
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "GrokApp" "com.example.grokapp" --web-dir=dist
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: workspace/android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: grok-android-debug-apk
+          path: workspace/android/app/build/outputs/apk/debug/app-debug.apk
