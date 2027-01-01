@@ -1,1 +1,0 @@
-# Farar-az-pezeshkian2
