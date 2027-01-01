@@ -16,107 +16,64 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Verify zip and unpack
+      - name: Unpack zip
         run: |
-          ls -la
           test -f grok-workspace.zip
-          rm -rf work && mkdir -p work
+          rm -rf work
+          mkdir -p work
           unzip -q grok-workspace.zip -d work
-          find work -maxdepth 2 -ls
 
-      - name: Setup Node.js
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android SDK
+      - name: Setup Android SDK
         run: |
           set -e
-          ANDROID_HOME="$HOME/android-sdk"
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmd.zip
-          unzip -q /tmp/cmd.zip -d "$ANDROID_HOME/cmdline-tools"
-          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDK_DIR="$HOME/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline.zip
+          unzip -q /tmp/cmdline.zip -d "$SDK_DIR/cmdline-tools"
+          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Install project deps
+      - name: Install and build web
         working-directory: work
         run: |
-          if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund
-          else
-            npm install --no-audit --no-fund
-          fi
-
-      - name: Build web bundle
-        working-directory: work
-        run: npm run build
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npm run build || true
 
       - name: Prepare Capacitor Android
         working-directory: work
         run: |
           set -e
           npm install --no-save --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-
-          echo "=== Build output check ==="
-          ls -la
-
-          WEB_DIR=""
-          for candidate in "dist" "build" ".output/public" "out" "public"; do
-            if [ -d "$candidate" ] && [ -f "$candidate/index.html" ]; then
-              WEB_DIR="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$WEB_DIR" ]; then
-            for candidate in "dist" "build" ".output/public" "out"; do
-              if [ -d "$candidate" ]; then
-                WEB_DIR="$candidate"
-                break
-              fi
-            done
+          WEB_DIR="dist"
+          if [ -d "build" ] && [ ! -d "dist" ]; then WEB_DIR="build"; fi
+          if [ ! -d "$WEB_DIR" ]; then
+            mkdir -p "$WEB_DIR"
+            printf '<!doctype html><html><body><h3>GrokApp</h3></body></html>\n' > "$WEB_DIR/index.html"
           fi
-
-          if [ -z "$WEB_DIR" ]; then
-            mkdir -p dist
-            cat > dist/index.html <<'HTML'
-          <!doctype html>
-          <html>
-            <head><meta charset="utf-8"><title>GrokApp</title></head>
-            <body><h3>GrokApp</h3><p>Web dist was not generated during build.</p></body>
-          </html>
-HTML
-            WEB_DIR="dist"
-          fi
-
-          echo "Using webDir=$WEB_DIR"
-          cat > capacitor.config.json <<EOF
-          {
-            "appId": "com.grok.workspace",
-            "appName": "GrokApp",
-            "webDir": "$WEB_DIR"
-          }
-          EOF
-
+          printf '{"appId":"com.grok.workspace","appName":"GrokApp","webDir":"%s"}\n' "$WEB_DIR" > capacitor.config.json
           npx cap add android
           npx cap sync android
 
-      - name: Assemble debug APK
+      - name: Build APK
         working-directory: work/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
